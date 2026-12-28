@@ -1,0 +1,16 @@
+# Required
+PySide6>=6.6
+numpy>=1.24
+scipy>=1.10               # IQ demodulation (SSB/AM/FM) and filtering
+sounddevice>=0.4.6        # PortAudio wheels included on Windows/macOS; Linux needs libportaudio2
+
+# Recommended / optional
+# libsamplerate: high-quality resampling. Skipped on Windows, where pip may try to
+# build it from source; the app then uses linear interpolation.
+samplerate>=0.2.1; sys_platform != "win32"
+av>=12.0                  # PyAV (bundled FFmpeg): needed only for M4A/MP4 recording
+
+# Hardware SDR support (Goal 2):
+# SoapySDR Python bindings are installed via your system package manager or conda
+# (e.g. `brew install soapysdr soapyrtlsdr` on macOS, `apt install python3-soapysdr`
+# on Debian/Ubuntu, or PothosSDR / conda-forge on Windows). See docs/SOAPYSDR_SETUP.md.

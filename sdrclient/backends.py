@@ -120,11 +120,17 @@ def list_soapysdr_modules():
 
 
 def parse_soapy_args(text):
-    """Parse 'driver=rtlsdr,serial=0001' into a dict for SoapySDR.Device()."""
+    """Parse 'driver=rtlsdr,serial=0001' (or GUI label 'Name [driver=rtlsdr]') into a dict."""
     if isinstance(text, dict):
         return {str(k): str(v) for k, v in text.items()}
+    s = str(text or "").strip()
+    # If the user edited a combo-box display string like "Generic RTL2832U [driver=rtlsdr]"
+    if "[" in s and s.endswith("]"):
+        inside = s[s.rfind("[") + 1:-1].strip()
+        if "=" in inside:
+            s = inside
     args = {}
-    for part in str(text or "").split(","):
+    for part in s.split(","):
         part = part.strip()
         if not part:
             continue
@@ -339,10 +345,21 @@ class SoapySdrBackend:
         return center
 
     @staticmethod
-    def _open_device(args):
+    def _make_device(args):
+        """Call SoapySDR.Device() using a formatted string arg and unwrap tuple if returned."""
+        arg_str = format_soapy_args(args) if isinstance(args, dict) else str(args or "")
+        dev = SoapySDR.Device(arg_str)
+        if isinstance(dev, (tuple, list)):
+            if not dev:
+                raise RuntimeError("SoapySDR::Device::make() returned empty device list")
+            dev = dev[0]
+        return dev
+
+    @classmethod
+    def _open_device(cls, args):
         """Open a SoapySDR device with smart fallback & diagnostics on 'no match'."""
         try:
-            return SoapySDR.Device(args)
+            return cls._make_device(args)
         except RuntimeError as first_err:
             if "no match" not in str(first_err).lower():
                 raise
@@ -374,12 +391,12 @@ class SoapySdrBackend:
                         "or on Windows install WinUSB via Zadig, or on Linux check udev/blacklist)."
                         % cand.get("label", want_driver)
                     ) from first_err
-                # Retry with exact enumerated kwargs (preserves raw serial/index)
+                # Retry with exact enumerated kwargs, then driver-only fallback
                 try:
-                    return SoapySDR.Device(cand)
+                    return cls._make_device(cand)
                 except RuntimeError:
                     if want_driver:
-                        return SoapySDR.Device({"driver": want_driver})
+                        return cls._make_device({"driver": want_driver})
                     raise
             raise RuntimeError(
                 "%s (requested %r; loaded modules: %s; detected devices: %d)"

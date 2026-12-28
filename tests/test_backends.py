@@ -55,7 +55,7 @@ class _FakeSoapyRange:
 
 class _FakeSoapyDevice:
     def __init__(self, args):
-        self.args = dict(args)
+        self.args = backends.parse_soapy_args(args)
         self.rate = 240_000.0
         self.freq = 7_000_000.0
         self.gain = 20.0
@@ -142,6 +142,10 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(SourceSpec.parse("soapysdr:driver=rtlsdr").kind, SOURCE_SOAPY)
         self.assertEqual(SourceSpec.parse("driver=hackrf").kind, SOURCE_SOAPY)
         self.assertEqual(SourceSpec.parse("sim").kind, SOURCE_SIM)
+        self.assertEqual(
+            backends.parse_soapy_args("Generic RTL2832U OEM :: 00000001  [driver=rtlsdr]"),
+            {"driver": "rtlsdr"},
+        )
 
     def test_configure_soapy_paths_when_frozen(self):
         import os

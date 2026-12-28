@@ -100,6 +100,25 @@ def soapy_plugin_paths():
     return list(_BUNDLED_SOAPY_DIRS)
 
 
+def list_soapysdr_modules():
+    """Return short names of loaded SoapySDR driver modules (e.g. ['airspy', 'airspyhf', 'hackrf', 'rtlsdr'])."""
+    if not HAVE_SOAPYSDR or SoapySDR is None:
+        return []
+    names = []
+    try:
+        for mod in SoapySDR.listModules():
+            base = Path(mod).stem
+            if base.startswith("lib"):
+                base = base[3:]
+            if base.endswith("Support"):
+                base = base[:-7]
+            if base and base not in names:
+                names.append(base)
+    except Exception:
+        pass
+    return sorted(names, key=str.lower)
+
+
 def parse_soapy_args(text):
     """Parse 'driver=rtlsdr,serial=0001' into a dict for SoapySDR.Device()."""
     if isinstance(text, dict):

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__, themes
 from .api import DEFAULT_PORT as API_DEFAULT_PORT, ApiServer
-from .backends import HAVE_SOAPYSDR, list_soapysdr_devices, soapysdr_error
+from .backends import HAVE_SOAPYSDR, list_soapysdr_devices, list_soapysdr_modules, soapysdr_error
 from .digital import DATA_MODES
 from .rigctld import RigctldServer
 from .service import ApiError, SdrService, default_record_dir
@@ -433,14 +433,27 @@ class MainWindow(QMainWindow):
             self.input_device_combo.setCurrentIndex(max(0, idx))
         elif kind == SOURCE_SOAPY:
             self.input_device_combo.setEditable(True)
+            mods = list_soapysdr_modules()
             self.input_device_combo.lineEdit().setPlaceholderText(
-                "SoapySDR args, e.g. driver=rtlsdr  (or click Refresh)")
+                "SoapySDR args, e.g. driver=rtlsdr, driver=airspyhf, driver=hackrf")
+            self.input_device_combo.setToolTip(
+                ("Loaded SoapySDR modules: %s\nPlug in an SDR and click Refresh, or type SoapySDR args."
+                 % ", ".join(mods)) if mods else
+                "Plug in an SDR and click Refresh, or type SoapySDR args (e.g. driver=rtlsdr).")
             devs = list_soapysdr_devices()
             for d in devs:
                 self.input_device_combo.addItem("%s  [%s]" % (d["label"], d["args"]), d["args"])
             if not devs:
-                hint = "driver=rtlsdr" if HAVE_SOAPYSDR else "(SoapySDR not installed — see docs/SOAPYSDR_SETUP.md)"
-                self.input_device_combo.addItem(hint, "driver=rtlsdr" if HAVE_SOAPYSDR else "")
+                if HAVE_SOAPYSDR:
+                    loaded = (" (%s)" % ", ".join(mods)) if mods else ""
+                    self.input_device_combo.addItem(
+                        "(no SDR detected — plug in & click Refresh%s)" % loaded, "")
+                    for example in ("driver=rtlsdr", "driver=airspyhf", "driver=airspy",
+                                    "driver=hackrf", "driver=sdrplay"):
+                        self.input_device_combo.addItem(example, example)
+                else:
+                    self.input_device_combo.addItem(
+                        "(SoapySDR not installed — see docs/SOAPYSDR_SETUP.md)", "")
             idx = self.input_device_combo.findData(current) if current else -1
             if idx >= 0:
                 self.input_device_combo.setCurrentIndex(idx)

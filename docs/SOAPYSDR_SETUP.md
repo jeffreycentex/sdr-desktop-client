@@ -83,43 +83,102 @@ If you are **running from source** (`python run_sdrclient.py`), follow Section 1
 
 ---
 
-### Linux (Debian / Ubuntu / Raspberry Pi OS)
+### Linux (USB Permissions, udev Rules & RTL-SDR Blacklist)
 
-1. Install SoapySDR, Python bindings, and drivers:
+Even if you use the **standalone Linux release build** (which bundles SoapySDR and the RTL-SDR/HackRF/Airspy plugins), Linux needs two one-time OS configurations so a non-root user can talk to USB SDR dongles:
 
-   ```bash
-   sudo apt update
-   sudo apt install python3-soapysdr soapysdr-tools libportaudio2
+#### A. Blacklist the RTL-SDR TV kernel module (`dvb_usb_rtl28xxu`)
 
-   # Hardware driver modules (install what you own):
-   sudo apt install soapysdr-module-rtlsdr      # RTL-SDR
-   sudo apt install soapysdr-module-hackrf      # HackRF One
-   sudo apt install soapysdr-module-airspy      # Airspy
-   sudo apt install soapysdr-module-lms7        # LimeSDR
-   ```
+Linux automatically binds RTL2832U dongles to the kernel's DVB-T television driver, blocking SDR apps from opening the device (`LIBUSB_ERROR_BUSY` / `-6`).
 
-2. **RTL-SDR kernel module blacklist (Linux):**
-   Linux often loads the TV tuner driver `dvb_usb_rtl28xxu`, which blocks SoapySDR from opening the dongle. Blacklist it once:
+Run once on **all distros** (Debian, Ubuntu, Raspberry Pi OS, Fedora, Arch, openSUSE):
 
-   ```bash
-   echo 'blacklist dvb_usb_rtl28xxu' | sudo tee /etc/modprobe.d/blacklist-rtlsdr.conf
-   sudo modprobe -r dvb_usb_rtl28xxu
-   ```
+```bash
+sudo tee /etc/modprobe.d/blacklist-rtlsdr.conf <<'EOF'
+blacklist dvb_usb_rtl28xxu
+blacklist rtl2832
+blacklist rtl2830
+EOF
+sudo modprobe -r dvb_usb_rtl28xxu rtl2832 rtl2830 2>/dev/null || true
+```
 
-3. **USB permissions (udev rules):**
-   Ensure your user has permission to open the USB device (usually installed by `rtl-sdr` / `hackrf` packages, or add yourself to `plugdev` and replug the dongle):
+On Debian/Ubuntu, also refresh initramfs if the dongle is plugged in at boot:
 
-   ```bash
-   sudo usermod -aG plugdev $USER
-   ```
+```bash
+sudo update-initramfs -u
+```
 
-4. If using a `venv` on Linux, create it with `--system-site-packages` so it sees `python3-soapysdr`:
+#### B. USB Permissions (`udev` rules)
 
-   ```bash
-   python3 -m venv --system-site-packages .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   ```
+Install the distro's hardware udev rules package **or** drop in a universal udev rules file:
+
+- **Debian / Ubuntu / Mint / Raspberry Pi OS:**
+  ```bash
+  sudo apt update
+  sudo apt install rtl-sdr hackrf airspy libairspyhf1
+  sudo usermod -aG plugdev "$USER"
+  ```
+- **Fedora / RHEL / Rocky:**
+  ```bash
+  sudo dnf install rtl-sdr hackrf airspyone_host
+  sudo usermod -aG dialout,plugdev "$USER" 2>/dev/null || sudo usermod -aG dialout "$USER"
+  ```
+- **Arch Linux / Manjaro / EndeavourOS:**
+  ```bash
+  sudo pacman -S rtl-sdr hackrf airspy airspyhf
+  sudo usermod -aG uucp "$USER"
+  ```
+- **openSUSE:**
+  ```bash
+  sudo zypper install rtl-sdr hackrf airspy
+  ```
+
+**Universal udev rule (works on any distro without installing extra packages):**
+
+```bash
+sudo tee /etc/udev/rules.d/99-sdr-desktop-client.rules <<'EOF'
+# RTL-SDR (RTL2832U / RTL-SDR Blog v3 & v4)
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2832", MODE="0666", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2838", MODE="0666", TAG+="uaccess"
+# HackRF One / Jawbreaker / rad1o
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="604b", MODE="0666", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="6089", MODE="0666", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="cc15", MODE="0666", TAG+="uaccess"
+# Airspy R2 / Mini
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="60a1", MODE="0666", TAG+="uaccess"
+# Airspy HF+ / Discovery
+SUBSYSTEM=="usb", ATTRS{idVendor}=="03eb", ATTRS{idProduct}=="800c", MODE="0666", TAG+="uaccess"
+EOF
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+```
+
+Unplug and replug your SDR after running `udevadm trigger` (and log out/in if you added yourself to `plugdev`).
+
+#### C. Installing SoapySDR on Linux (Only Needed When Running from Source)
+
+- **Debian / Ubuntu / Raspberry Pi OS:**
+  ```bash
+  sudo apt update
+  sudo apt install python3-soapysdr soapysdr-tools libportaudio2 \
+    soapysdr-module-rtlsdr soapysdr-module-hackrf soapysdr-module-airspy
+  ```
+- **Fedora:**
+  ```bash
+  sudo dnf install python3-SoapySDR SoapySDR portaudio soapy-rtlsdr
+  ```
+- **Arch Linux:**
+  ```bash
+  sudo pacman -S soapysdr soapyrtlsdr soapyhackrf soapyairspy portaudio
+  ```
+
+If using a `venv` when running from source on Linux, create it with `--system-site-packages` so it sees `python3-soapysdr`:
+
+```bash
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
 
 ---
 
@@ -167,10 +226,43 @@ If you are **running from source** (`python run_sdrclient.py`), follow Section 1
 - **Airspy R2 / Mini** (24 MHz – 1800 MHz):
   - **Device args:** `driver=airspy`
 
-### SDRplay (RSP1A / RSPdx / RSPduo)
+### SDRplay (RSP1 / RSP1A / RSP1B / RSP2 / RSPdx / RSPduo)
 
-- Requires the official SDRplay API service running in the background plus `SoapySDRPlay3`.
-- **Device args:** `driver=sdrplay`
+Unlike RTL-SDR, HackRF, and Airspy (which use open-source `libusb` drivers bundled directly inside SDR Desktop Client), SDRplay radios use a **proprietary closed-source background daemon** called the **SDRplay API Service**. Because of SDRplay's license, we cannot bundle the SDRplay API or `SoapySDRPlay3` inside the GPL release archives.
+
+#### How the SDRplay Architecture Works
+
+```text
+SDRplay RSP hardware (USB)
+        │
+        ▼
+SDRplay API Service  (background daemon: sdrplay_apiService)
+        │  local IPC
+        ▼
+SoapySDRPlay3 plugin (open-source SoapySDR module)
+        │
+        ▼
+SDR Desktop Client   (driver=sdrplay)
+```
+
+1. **Install the official SDRplay API (v3.x)** from <https://www.sdrplay.com/api/>:
+   - **Windows:** Run the SDRplay API installer; it installs the USB driver and registers the **SDRplay API Service** in Windows Services.
+   - **macOS:** Run the SDRplay API `.pkg` installer; it installs `lib/libsdrplay_api.dylib` and the `sdrplay_apiService` launch daemon.
+   - **Linux:** Run the official `.run` installer (`chmod +x SDRplay_RSP_API-Linux-*.run && sudo ./SDRplay_RSP_API-Linux-*.run`), which installs `sdrplay_apiService` as a `systemd` service (`sdrplay.service`).
+2. **Install the `SoapySDRPlay3` plugin** (built for SoapySDR 0.8):
+   - **macOS:** `brew install soapysdrplay`
+   - **Linux / Windows:** Build from <https://github.com/pothosware/SoapySDRPlay3> (or install via conda-forge / Radioconda if available) into your system SoapySDR modules directory—SDR Desktop Client searches both its bundled `soapy-modules/` and system SoapySDR module paths.
+3. **Select in SDR Desktop Client:** Click **Refresh** on the Listen tab (or enter `driver=sdrplay`).
+4. **Common SDRplay Gotcha (same as OpenWebRX):** If `sdrplay_apiService` stops responding after a USB unplug or system sleep, restart the daemon:
+   - **Linux:** `sudo systemctl restart sdrplay`
+   - **Windows:** Services (`services.msc`) → restart **SDRplay API Service**
+   - **macOS:** `sudo launchctl kickstart -k system/com.sdrplay.service` (or reboot)
+
+### Other SDR Hardware (LimeSDR, PlutoSDR, BladeRF, USRP, etc.)
+
+Any SDR with a SoapySDR 0.8 plugin works automatically—SDR Desktop Client searches both its bundled `soapy-modules/` folder and your OS's standard SoapySDR module paths (`SOAPY_SDR_PLUGIN_PATH`).
+
+See the official **[SoapySDR Wiki](https://github.com/pothosware/SoapySDR/wiki)** for the full list of supported devices, driver plugins, and build instructions.
 
 ---
 

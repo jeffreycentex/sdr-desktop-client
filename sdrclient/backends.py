@@ -338,6 +338,54 @@ class SoapySdrBackend:
         center = max(float(lo_min), min(float(lo_max), center))
         return center
 
+    @staticmethod
+    def _open_device(args):
+        """Open a SoapySDR device with smart fallback & diagnostics on 'no match'."""
+        try:
+            return SoapySDR.Device(args)
+        except RuntimeError as first_err:
+            if "no match" not in str(first_err).lower():
+                raise
+            want_driver = args.get("driver", "")
+            want_serial = args.get("serial", "").strip()
+            try:
+                found = [
+                    {str(k): str(item[k]) for k in item.keys()}
+                    for item in SoapySDR.Device.enumerate()
+                ]
+            except Exception:
+                found = []
+            log.warning("SoapySDR.Device(%r) failed (%s); enumerated=%r", args, first_err, found)
+            # Match by driver + stripped serial (some RTL-SDR EEPROMs have trailing spaces)
+            matches = [
+                d for d in found
+                if (not want_driver or d.get("driver") == want_driver)
+                and (not want_serial or d.get("serial", "").strip() == want_serial)
+            ]
+            if not matches and want_driver:
+                driver_matches = [d for d in found if d.get("driver") == want_driver]
+                if len(driver_matches) == 1:
+                    matches = driver_matches
+            if matches:
+                cand = matches[0]
+                if cand.get("available", "").lower() in ("no", "false", "0"):
+                    raise RuntimeError(
+                        "SDR '%s' was detected but is unavailable (another app may be using it, "
+                        "or on Windows install WinUSB via Zadig, or on Linux check udev/blacklist)."
+                        % cand.get("label", want_driver)
+                    ) from first_err
+                # Retry with exact enumerated kwargs (preserves raw serial/index)
+                try:
+                    return SoapySDR.Device(cand)
+                except RuntimeError:
+                    if want_driver:
+                        return SoapySDR.Device({"driver": want_driver})
+                    raise
+            raise RuntimeError(
+                "%s (requested %r; loaded modules: %s; detected devices: %d)"
+                % (first_err, format_soapy_args(args), ", ".join(list_soapysdr_modules()) or "none", len(found))
+            ) from first_err
+
     def run(self, stop):
         if not HAVE_SOAPYSDR or SoapySDR is None:
             raise RuntimeError(
@@ -346,13 +394,16 @@ class SoapySdrBackend:
             )
 
         args = parse_soapy_args(self.spec.device)
-        if self.spec.direct_sampling in (1, 2) and args.get("driver", "rtlsdr") == "rtlsdr":
-            args.setdefault("direct_samp", str(self.spec.direct_sampling))
-
         ch = int(self.spec.channel or 0)
-        sdr = SoapySDR.Device(args)
+        sdr = self._open_device(args)
         rx_stream = None
         try:
+            if self.spec.direct_sampling in (1, 2):
+                try:
+                    sdr.writeSetting("direct_samp", str(self.spec.direct_sampling))
+                except Exception as e:
+                    log.warning("writeSetting('direct_samp', %s) failed: %s", self.spec.direct_sampling, e)
+
             lo_min, lo_max = _freq_limits(sdr, ch)
             iq_rate = _pick_sample_rate(sdr, ch, self.spec.sample_rate)
             sdr.setSampleRate(SOAPY_SDR_RX, ch, iq_rate)

@@ -64,8 +64,12 @@ class _FakeSoapyDevice:
         self.antenna = "RX"
         self.freq_calls = []
         self.gain_calls = []
+        self.settings = {}
         self.closed = False
         self._phase = 0
+
+    def writeSetting(self, key, value):
+        self.settings[str(key)] = str(value)
 
     def getDriverKey(self):
         return self.args.get("driver", "fake")
@@ -244,7 +248,7 @@ class BackendTests(unittest.TestCase):
                 while not radio.connected and time.monotonic() < deadline:
                     time.sleep(0.05)
                 self.assertTrue(radio.connected)
-                self.assertEqual(created[0].args.get("direct_samp"), "2")
+                self.assertEqual(created[0].settings.get("direct_samp"), "2")
                 # Software retune within bandwidth should not retune hardware LO
                 n_lo_before = len(created[0].freq_calls)
                 radio.set_frequency(7_080_000)

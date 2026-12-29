@@ -16,7 +16,10 @@ from scipy import signal
 from .state import clamp_passband, passband_edges
 
 TARGET_CHANNEL_RATE = 48_000
+TARGET_WFM_IF_RATE = 240_000
 FM_DEVIATION_HZ = 5_000.0       # narrowband FM (FMN)
+WFM_DEVIATION_HZ = 75_000.0     # broadcast wideband FM (WFM)
+WFM_DEEMPH_TAU_S = 75e-6        # 75 us North America de-emphasis
 RSSI_CAL_OFFSET_DB = -10.0      # maps 0 dBFS IQ to ~-10 dBm (realistic S-meter range)
 
 
@@ -33,14 +36,13 @@ def _factor_decimation(total):
     return stages
 
 
-def choose_decimation(iq_rate, target_rate=TARGET_CHANNEL_RATE):
+def choose_decimation(iq_rate, target_rate=TARGET_CHANNEL_RATE, min_rate=24_000.0):
     """Return (stages, channel_rate) for decimating iq_rate close to target_rate."""
     iq_rate = float(iq_rate)
     if iq_rate <= target_rate * 1.25:
         return [], iq_rate
     total = max(1, int(round(iq_rate / target_rate)))
-    # Prefer a factor that keeps channel_rate >= 24 kHz (needed for AMW/FMN passbands)
-    while total > 1 and (iq_rate / total) < 24_000.0:
+    while total > 1 and (iq_rate / total) < min_rate:
         total -= 1
     if total <= 1:
         return [], iq_rate
@@ -68,6 +70,30 @@ class _ComplexDecimator:
             y, zi_new = signal.sosfilt(sos, x, zi=zi)
             st[2] = zi_new
             # Keep decimation phase continuous across blocks
+            y = y[phase::d]
+            st[3] = (phase - len(x)) % d
+            x = y
+        return x
+
+
+class _RealDecimator:
+    """Stateful real lowpass decimator (used for WFM IF -> audio rate)."""
+
+    def __init__(self, stages):
+        self._stages = []
+        for d in stages:
+            cutoff = 0.8 / d
+            sos = signal.butter(4, cutoff, btype="low", output="sos")
+            zi = np.zeros((len(sos), 2), dtype=np.float64)
+            self._stages.append([d, sos, zi, 0])
+
+    def process(self, x):
+        for st in self._stages:
+            d, sos, zi, phase = st
+            if len(x) == 0:
+                return x
+            y, zi_new = signal.sosfilt(sos, x, zi=zi)
+            st[2] = zi_new
             y = y[phase::d]
             st[3] = (phase - len(x)) % d
             x = y
@@ -117,22 +143,52 @@ class IqDemodulator:
         self.mode = mode
         self.passband = clamp_passband(mode, passband)
 
-        stages, self.audio_rate = choose_decimation(self.iq_rate)
-        self._decimator = _ComplexDecimator(stages)
         self._lo_phase = 0.0
         self._ssb_phase = 0.0
         self._fm_prev = 0.0j
         self._dc_x1 = 0.0
         self._dc_y1 = 0.0
-        self._agc = _Agc(self.audio_rate)
+
+        self._is_wide = None
+        self._decimator = None
+        self._wfm_audio_decim = None
+        self._if_rate = self.iq_rate
+        self.audio_rate = float(TARGET_CHANNEL_RATE)
+        self._agc = None
 
         self._filter_key = None
         self._ch_sos = None
         self._ch_zi = None
         self._fm_af_sos = None
         self._fm_af_zi = None
+        self._wfm_deemph_b = None
+        self._wfm_deemph_a = None
+        self._wfm_deemph_zi = None
         self._ssb_shift_hz = 0.0
+        self._configure_decimation()
         self._configure_filters()
+
+    def _configure_decimation(self):
+        wide = (self.mode == "WFM")
+        if wide == self._is_wide:
+            return
+        self._is_wide = wide
+        if wide:
+            iq_stages, self._if_rate = choose_decimation(
+                self.iq_rate, target_rate=TARGET_WFM_IF_RATE, min_rate=180_000.0)
+            self._decimator = _ComplexDecimator(iq_stages)
+            af_stages, self.audio_rate = choose_decimation(
+                self._if_rate, target_rate=TARGET_CHANNEL_RATE, min_rate=32_000.0)
+            self._wfm_audio_decim = _RealDecimator(af_stages)
+        else:
+            iq_stages, self._if_rate = choose_decimation(
+                self.iq_rate, target_rate=TARGET_CHANNEL_RATE, min_rate=24_000.0)
+            self._decimator = _ComplexDecimator(iq_stages)
+            self._wfm_audio_decim = None
+            self.audio_rate = self._if_rate
+        self._fm_prev = 0.0j
+        self._agc = _Agc(self.audio_rate)
+        self._filter_key = None
 
     def configure(self, *, mode=None, passband=None, offset_hz=None):
         if offset_hz is not None:
@@ -146,18 +202,23 @@ class IqDemodulator:
             self.passband = new_pb
             changed = True
         if changed:
+            self._configure_decimation()
             self._configure_filters()
 
     def _configure_filters(self):
-        key = (self.mode, self.passband, self.audio_rate)
+        key = (self.mode, self.passband, self._if_rate, self.audio_rate)
         if key == self._filter_key:
             return
         self._filter_key = key
-        nyq = self.audio_rate / 2.0
+        nyq = self._if_rate / 2.0
         lo, hi = passband_edges(self.mode, self.passband)
         if self.mode in ("USB", "LSB"):
             self._ssb_shift_hz = 0.5 * (lo + hi)
             half_bw = max(50.0, 0.5 * (hi - lo))
+            cutoff = min(half_bw / nyq, 0.92)
+        elif self.mode == "WFM":
+            self._ssb_shift_hz = 0.0
+            half_bw = max(50_000.0, 0.5 * self.passband)
             cutoff = min(half_bw / nyq, 0.92)
         elif self.mode == "FMN":
             self._ssb_shift_hz = 0.0
@@ -172,9 +233,16 @@ class IqDemodulator:
         self._ch_zi = np.zeros((len(self._ch_sos), 2), dtype=np.complex128)
 
         # Gentle audio lowpass for FMN discriminator output
-        af_cut = min(3500.0 / nyq, 0.90)
+        af_nyq = self.audio_rate / 2.0
+        af_cut = min((15_000.0 if self.mode == "WFM" else 3500.0) / af_nyq, 0.90)
         self._fm_af_sos = signal.butter(4, af_cut, btype="low", output="sos")
         self._fm_af_zi = np.zeros((len(self._fm_af_sos), 2), dtype=np.float64)
+
+        # 75 us 1-pole de-emphasis filter at audio_rate for broadcast WFM
+        alpha = 1.0 / (1.0 + WFM_DEEMPH_TAU_S * self.audio_rate)
+        self._wfm_deemph_b = np.array([alpha], dtype=np.float64)
+        self._wfm_deemph_a = np.array([1.0, -(1.0 - alpha)], dtype=np.float64)
+        self._wfm_deemph_zi = np.zeros(1, dtype=np.float64)
 
     def _mix(self, iq, freq_hz, rate, phase_attr):
         n = len(iq)
@@ -234,7 +302,7 @@ class IqDemodulator:
             angles = start_phase + step * np.arange(n, dtype=np.float64)
             audio = np.real(filt * np.exp(1j * angles)).astype(np.float32)
             audio = self._agc.process(audio)
-        elif self.mode == "FMN":
+        elif self.mode in ("FMN", "WFM"):
             filt, self._ch_zi = signal.sosfilt(self._ch_sos, ch, zi=self._ch_zi)
             power = float(np.mean(filt.real * filt.real + filt.imag * filt.imag) + 1e-12)
             prev = np.empty_like(filt)
@@ -243,9 +311,17 @@ class IqDemodulator:
             self._fm_prev = filt[-1]
             # Quadrature discriminator
             disc = np.angle(filt * np.conj(prev))
-            scale = self.audio_rate / (2.0 * math.pi * FM_DEVIATION_HZ)
-            audio = (disc * scale * 0.5).astype(np.float64)
-            audio, self._fm_af_zi = signal.sosfilt(self._fm_af_sos, audio, zi=self._fm_af_zi)
+            dev = WFM_DEVIATION_HZ if self.mode == "WFM" else FM_DEVIATION_HZ
+            scale = self._if_rate / (2.0 * math.pi * dev)
+            audio = (disc * scale * 0.6).astype(np.float64)
+            if self.mode == "WFM":
+                if self._wfm_audio_decim is not None:
+                    audio = self._wfm_audio_decim.process(audio)
+                if len(audio):
+                    audio, self._wfm_deemph_zi = signal.lfilter(
+                        self._wfm_deemph_b, self._wfm_deemph_a, audio, zi=self._wfm_deemph_zi)
+            if len(audio):
+                audio, self._fm_af_zi = signal.sosfilt(self._fm_af_sos, audio, zi=self._fm_af_zi)
             audio = audio.astype(np.float32)
         else:
             # AM / AMN / AMW

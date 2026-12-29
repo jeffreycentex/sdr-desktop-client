@@ -44,8 +44,8 @@ LONG = {
 }
 SHORT = {v: k for k, v in LONG.items()}
 
-# Hamlib mode bits: AM, USB, LSB, FMN (21), AMN (29).
-MODE_BITS = hex(0xd | (1 << 21) | (1 << 29))
+# Hamlib mode bits: AM, USB, LSB, WFM (6), FMN (21), AMN (29).
+MODE_BITS = hex(0xd | (1 << 6) | (1 << 21) | (1 << 29))
 
 # hamlib VFO names (rig_strvfo). Clients in VFO mode (fldigi, hamlib >= 4)
 # put one in front of the arguments of most commands: 'f VFOA', 'l VFOA STRENGTH'.

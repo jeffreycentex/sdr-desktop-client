@@ -51,6 +51,9 @@ class _BackendCallbacks:
     def on_ready(self, *, sample_rate, freq_limits, info):
         self._c._on_backend_ready(sample_rate, freq_limits, info)
 
+    def on_rate_changed(self, sample_rate):
+        self._c._on_rate_changed(sample_rate)
+
     def on_audio(self, samples, rssi):
         self._c._on_audio(samples, rssi)
 
@@ -267,6 +270,16 @@ class RadioController:
         self._emit("rate", self._rate)
         self._emit("limits", self._limits)
         self._status(info)
+
+    def _on_rate_changed(self, sample_rate):
+        rate = float(sample_rate)
+        if abs(rate - self._rate) < 1e-3:
+            return
+        self._rate = rate
+        with self._sink_lock:
+            for name, sink in list(self._sinks.items()):
+                self._sink_set_rate(name, sink)
+        self._emit("rate", self._rate)
 
     def _on_audio(self, samples, rssi):
         self.rssi = rssi

@@ -571,7 +571,7 @@ class MainWindow(QMainWindow):
         self.mode_group.buttonClicked.connect(self._mode_clicked)
         row.addSpacing(12)
         row.addWidget(QLabel("Bandwidth"))
-        self.passband = QSpinBox(minimum=100, maximum=20000, singleStep=100, suffix=" Hz")
+        self.passband = QSpinBox(minimum=100, maximum=250000, singleStep=100, suffix=" Hz")
         self.passband.setKeyboardTracking(False)
         self.passband.valueChanged.connect(self._passband_edited)
         row.addWidget(self.passband)

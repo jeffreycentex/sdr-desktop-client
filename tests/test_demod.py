@@ -84,6 +84,19 @@ class DemodTests(unittest.TestCase):
         pcm, _ = demod.process(iq)
         self.assertAlmostEqual(_dominant_freq_hz(pcm, demod.audio_rate), 1000.0, delta=30.0)
 
+    def test_wfm_demodulates_broadcast_fm(self):
+        iq_rate = 1_024_000.0
+        n = 102_400  # 0.1 s
+        t = np.arange(n, dtype=np.float64) / iq_rate
+        fm_hz = 1000.0
+        dev_hz = 50_000.0
+        phase = (dev_hz / fm_hz) * np.sin(2 * math.pi * fm_hz * t)
+        iq = (0.2 * np.exp(1j * phase)).astype(np.complex64)
+        demod = IqDemodulator(iq_rate=iq_rate, mode="WFM", passband=200_000, offset_hz=0.0)
+        pcm, _ = demod.process(iq)
+        self.assertGreater(len(pcm), 3000)
+        self.assertAlmostEqual(_dominant_freq_hz(pcm, demod.audio_rate), 1000.0, delta=40.0)
+
     def test_streaming_chunked_continuity(self):
         iq_rate = 1_024_000.0
         n = 102_400  # 0.1 s

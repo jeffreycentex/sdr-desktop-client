@@ -487,7 +487,10 @@ class SoapySdrBackend:
                         sdr.setFrequency(SOAPY_SDR_RX, ch, center_hz)
                         center_hz = float(sdr.getFrequency(SOAPY_SDR_RX, ch))
                         offset = want_hz - center_hz
+                    old_rate = demod.audio_rate
                     demod.configure(mode=cur_tune.mode, passband=cur_tune.passband, offset_hz=offset)
+                    if abs(demod.audio_rate - old_rate) >= 1e-3:
+                        self.cb.on_rate_changed(demod.audio_rate)
 
                 # Apply pending gain changes
                 pending_gain = self.cb.pop_pending_gain()

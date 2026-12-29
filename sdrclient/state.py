@@ -14,6 +14,7 @@ MODES = {
     "AMN": "amn",
     "AMW": "amw",
     "FMN": "nfm",
+    "WFM": "wfm",
 }
 
 # rigctl clients sometimes ask for modes we don't have; map them to the nearest.
@@ -31,6 +32,8 @@ MODE_ALIASES = {
     "FM": "FMN",
     "PKTFM": "FMN",
     "FM-D": "FMN",
+    "WBFM": "WFM",
+    "FMBC": "WFM",
 }
 
 # Default passband width (Hz) per mode, used when a client passes 0 or nothing.
@@ -41,6 +44,7 @@ DEFAULT_PASSBAND = {
     "AMN": 5000,
     "AMW": 12000,
     "FMN": 12000,
+    "WFM": 200000,
 }
 
 # Low edge of the SSB passband (Hz from carrier). 200 Hz keeps low FT8/JS8/MFSK
@@ -48,7 +52,7 @@ DEFAULT_PASSBAND = {
 SSB_LOW_EDGE = 200
 
 MIN_PASSBAND = 100
-MAX_PASSBAND = 20000
+MAX_PASSBAND = 250000
 
 MIN_FREQ_HZ = 1_000                 # 1 kHz
 DEFAULT_MAX_FREQ_HZ = 6_000_000_000  # 6 GHz (HackRF / wideband SDR upper bound)

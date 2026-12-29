@@ -1,0 +1,26 @@
+# SDR Desktop Client starter Quick Tune presets
+# Import via: Presets -> Import presets...
+# Format: Name (up to 10 chars), Frequency in kHz, Mode
+#
+# --- Time & Utility (HF) ---
+WWV 5M, 5000, AM
+WWV 10M, 10000, AM
+WWV 15M, 15000, AM
+CHU 7.85M, 7850, USB
+HFGCS 11M, 11175, USB
+HFGCS 8.9M, 8992, USB
+# --- Digital / Radiogram / Traffic (HF) ---
+SW Rad 9M, 9265, AM
+SW Rad 15M, 15770, AM
+40m Dig, 7074, USB
+40m FLAMP, 7110, USB
+20m Dig, 14074, USB
+# --- VHF / Travel / Local ---
+2m Call, 146520, FMN
+NOAA 1, 162400, FMN
+NOAA 2, 162425, FMN
+NOAA 3, 162450, FMN
+NOAA 4, 162475, FMN
+NOAA 5, 162500, FMN
+NOAA 6, 162525, FMN
+NOAA 7, 162550, FMN

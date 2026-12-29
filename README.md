@@ -1,12 +1,17 @@
 # SDR Desktop Client
 
-A cross-platform (macOS, Linux, Windows) receive-only SDR and audio desktop client derived from [kiwisdr-remote-client](https://github.com/jeffreycentex/kiwisdr-remote-client). It keeps **Automation** (HTTP/JSON API + Hamlib `rigctld`), **Data** (bundled GPL MFSK/Contestia/RSID decoder), and **FLAMP** file reception intact while replacing the remote KiwiSDR WebSocket transport with local input backends:
+A cross-platform (macOS, Linux, Windows) receive-only SDR and audio desktop client derived from [kiwisdr-remote-client](https://github.com/jeffreycentex/kiwisdr-remote-client).
 
-1. **Local Audio Input (`audio`)**: Capture audio from a soundcard microphone, line-in, or virtual loopback device (e.g., audio playing from a browser/webpage) and feed it directly through **Data**, **FLAMP**, **Recording** (WAV/M4A), and the **HTTP API**.
-2. **Local Consumer SDR Hardware (`soapysdr`)**: Connect directly to USB SDR hardware via **SoapySDR**, with local NumPy/SciPy IQ demodulation (**USB**, **LSB**, **AM**, **AMN**, **AMW**, **FMN**), S-meter, and real-time FFT **Waterfall**.
+### Why This Exists
+Receiving digital HF traffic (Shortwave Radiogram, NTS HF digital traffic nets, EmComm/prepper nets, FLAMP bulletins) normally requires juggling a shortwave radio or SDR app, virtual audio cables, **FLDigi**, and **FLAMP** separately—a steep barrier for newcomers. **SDR Desktop Client** puts the receiver, **Data** decoder (MFSK16/32/64, Contestia 4-250, Auto RSID), **FLAMP** file receiver, recording, and **Automation** (HTTP/JSON API + Hamlib `rigctld`) into one self-contained app:
+
+1. **Local Audio Input (`audio`)**: Capture audio from a soundcard microphone, radio audio cable, or webpage/browser stream (e.g., WebSDR / online KiwiSDR) and decode it directly through **Data** and **FLAMP**.
+2. **Local Consumer SDR Hardware (`soapysdr`)**: Plug in an **RTL-SDR**, **HackRF**, or **Airspy** directly via bundled **SoapySDR**, with local IQ demodulation (**USB**, **LSB**, **AM**, **AMN**, **AMW**, **FMN**, **WFM**), S-meter, and real-time FFT **Waterfall**—great both as an easy digital-net receiver and as a lightweight travel radio.
 3. **Simulated IQ (`sim`)**: Hardware-free synthetic IQ generator for testing, demos, and CI without a dongle attached.
 
 > **DSP Note:** The receiver DSP tab and audio/noise filters from KiwiSDR Remote are intentionally dropped in this client. For compatibility with existing automation clients, `POST /api/v1/dsp` returns `{"ok": true, "dsp": null}` and `capabilities.dsp` is `false`.
+
+![SDR Desktop Client — Listen tab with SoapySDR and Waterfall](docs/images/main-window.png)
 
 ---
 
@@ -49,8 +54,40 @@ You do **not** need to install Python, PySide6, or SoapySDR to use a standalone 
 3. **Airspy / HackRF:** Ensure standard udev rules are installed (or run with USB device permissions).
 4. **Webpage / browser audio (Goal 1):** PipeWire/PulseAudio `.monitor` sources are listed directly in the **Device** dropdown—no extra driver required.
 
+### SDR Controls (Listen Tab)
+
+When **SoapySDR hardware** is selected, the row below **Device** controls the SDR front end:
+
+| Control | What it does | Recommended starting point |
+| --- | --- | --- |
+| **Sample rate** (`Auto (1.024 MS/s)`, `240 kS/s`, …) | How much RF spectrum (bandwidth) the SDR captures at once—this also sets the full waterfall width. | Leave on **Auto (1.024 MS/s)**. Lower to **240 kS/s** for minimum CPU use, or raise to **2.048 / 2.4 MS/s** for a wider waterfall. |
+| **AGC** (checkbox) | Hardware Automatic Gain Control—lets the SDR adjust its own RF tuner gain automatically. | Leave **checked** to start. Uncheck if strong nearby transmitters overload the dongle and wash out weaker signals. |
+| **Gain (`dB`)** | Manual RF tuner gain (active only when **AGC** is unchecked). | Start around **20–35 dB** on RTL-SDRs. Increase for weak signals; reduce if overload or ghost signals appear across the waterfall. |
+| **Direct** (`Off` / `I (1)` / `Q (2, HF)`) | RTL-SDR-only mode that bypasses the VHF/UHF tuner chip and feeds the antenna directly into the RTL2832U ADC for HF (< 24 MHz). | Leave **Off** for VHF/UHF, **RTL-SDR Blog v4**, **Airspy**, and **HackRF**. Use **Direct: Q (2, HF)** for HF on **RTL-SDR Blog v3** and **Nooelec NESDR SMArt v5** (lowers tuning floor to 100 kHz). |
+| **PPM** | Parts-per-million crystal frequency correction. | Leave at **0** on TCXO dongles (RTL-SDR Blog v3/v4, NESDR SMArt v5, Airspy). On cheaper crystal dongles, adjust until a known station lines up on its exact frequency. |
+
+> **Live vs. Reconnect:** **Frequency**, **Mode**, **Bandwidth**, **AGC**, and **Gain (dB)** apply **live** while connected. Changing **Sample rate**, **Direct**, or **PPM** requires clicking **Disconnect** and **Connect** for the new setting to take effect.
+
+*(In **Audio input** mode, this row switches to **Channel** (`Mix (L+R)` / `Left` / `Right`) and **Rate** (`Device default` / `48000 Hz` / …).)*
+
+### Interesting Frequencies to Try (Starter Presets)
+
+You can import a ready-made Quick Tune button set via **Presets → Import presets…** using [docs/starter_presets.txt](docs/starter_presets.txt), or tune manually:
+
+| Frequency (kHz) | Mode | What's there | Notes |
+| --- | --- | --- | --- |
+| `5,000` / `10,000` / `15,000` | `AM` | **WWV / WWVH** (NIST time & frequency) | Great HF propagation check (`Direct: Q` on RTL-SDR v3 / NESDR SMArt v5) |
+| `7,850` | `USB` | **CHU Canada** (time signal) | Continuous HF time signal |
+| `11,175` / `8,992` | `USB` | **USAF HFGCS** (High Frequency Global Communications System) | EAM voice broadcasts & skyking messages |
+| `9,265` / `15,770` | `AM` | **Shortwave Radiogram** (MFSK32/64 digital text & images) | Check <https://swradiogram.net> for current schedule; set Data tab to **Auto (RSID)** |
+| `7,074` / `7,110` / `14,074` | `USB` | **40m / 20m HF Digital & Traffic** | Common HF digital/NBEMS/FLAMP regions |
+| `88,000` – `108,000` | `WFM` | **Local FM Broadcast** (`200,000 Hz` passband) | `Direct: Off`; easy check on any RTL-SDR / Airspy / HackRF |
+| `118,000` – `137,000` | `AM` | **Airband** (ATC / ATIS) | `Direct: Off` |
+| `146,520` | `FMN` | **2m National Simplex Calling** (`12,000 Hz` passband) | `Direct: Off` |
+| `162,400` – `162,550` | `FMN` | **NOAA Weather Radio (US)** (`12,000 Hz` passband) | 7 channels spaced 25 kHz apart; continuous 24/7 broadcast (`Direct: Off`) |
+
 ### First-Time SDR Tips
-- **HF on RTL-SDR Blog v3 (< 24 MHz, e.g. 40m/20m MFSK & FLAMP):** Set **Direct: Q (2, HF)** in the Listen tab. (On **RTL-SDR Blog v4**, **Airspy HF+**, or **HackRF**, leave Direct Sampling **Off**.)
+- **HF (< 24 MHz, e.g. WWV, HFGCS, Shortwave Radiogram, MFSK/FLAMP nets):** Set **Direct: Q (2, HF)** on **RTL-SDR Blog v3** or **Nooelec NESDR SMArt v5**. Leave Direct **Off** on **RTL-SDR Blog v4** (built-in upconverter), **Airspy HF+**, **HackRF**, or when using an external HF upconverter. Generic blue/black RTL2832U dongles lack internal direct-sampling wiring and need an external upconverter for HF.
 - **Waterfall controls:** Click to tune, **Shift+Click** (in USB/LSB) to place a signal directly onto the **Data** decoder sweetspot, scroll wheel / `−` `+` to zoom, drag to pan.
 - **Avoid feedback in Audio Input mode:** On the **Audio** tab, keep **Play to** unchecked when capturing from a microphone.
 
@@ -75,6 +112,31 @@ You do **not** need to install Python, PySide6, or SoapySDR to use a standalone 
 | **Data** | Live or audio-file digital mode decoding (`Auto (RSID)`, `MFSK16`, `MFSK32`, `MFSK64`, `Contestia 4-250`), sweetspot, squelch, and decoded text log. |
 | **FLAMP** | Automatic or manual assembly and saving of FLAMP file transfers decoded via the Data tab. |
 | **Log** | Live application log viewer and log export. |
+
+### Screenshots
+
+<details>
+<summary>View all tabs (Audio Input, Audio & Recording, Automation, Data, FLAMP, Log)</summary>
+
+#### Listen — Audio Input Mode (Goal 1: Mic / Webpage Loopback)
+![Listen tab in Audio Input mode](docs/images/listen-audio-input.png)
+
+#### Audio Output & Recording
+![Audio tab](docs/images/audio-tab.png)
+
+#### Automation (Hamlib rigctld & HTTP/JSON API)
+![Automation tab](docs/images/automation-tab.png)
+
+#### Data Decoder (MFSK / Contestia / Auto RSID)
+![Data tab](docs/images/data-tab.png)
+
+#### FLAMP File Reception
+![FLAMP tab](docs/images/flamp-tab.png)
+
+#### Application Log
+![Log tab](docs/images/log-tab.png)
+
+</details>
 
 ---
 

@@ -78,7 +78,7 @@ class _FakeSoapyDevice:
         return "FakeSDR"
 
     def getFrequencyRange(self, direction, ch):
-        return [_FakeSoapyRange(500_000.0, 1_700_000_000.0)]
+        return [_FakeSoapyRange(24_000_000.0, 1_766_000_000.0)]
 
     def getSampleRateRange(self, direction, ch):
         return [_FakeSoapyRange(240_000.0, 2_400_000.0)]
@@ -253,6 +253,7 @@ class BackendTests(unittest.TestCase):
                     time.sleep(0.05)
                 self.assertTrue(radio.connected)
                 self.assertEqual(created[0].settings.get("direct_samp"), "2")
+                self.assertLessEqual(radio.freq_limits[0], 100_000)
                 # Software retune within bandwidth should not retune hardware LO
                 n_lo_before = len(created[0].freq_calls)
                 radio.set_frequency(7_080_000)

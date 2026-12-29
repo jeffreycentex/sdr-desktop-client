@@ -422,6 +422,10 @@ class SoapySdrBackend:
                     log.warning("writeSetting('direct_samp', %s) failed: %s", self.spec.direct_sampling, e)
 
             lo_min, lo_max = _freq_limits(sdr, ch)
+            if self.spec.direct_sampling in (1, 2):
+                # SoapyRTLSDR's getFrequencyRange() still reports 24 MHz even in
+                # direct-sampling mode; lower the floor to 100 kHz for HF tuning.
+                lo_min = min(lo_min, 100_000)
             iq_rate = _pick_sample_rate(sdr, ch, self.spec.sample_rate)
             sdr.setSampleRate(SOAPY_SDR_RX, ch, iq_rate)
             iq_rate = float(sdr.getSampleRate(SOAPY_SDR_RX, ch))
